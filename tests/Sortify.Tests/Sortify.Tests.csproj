@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Sortify/Splitter.cs" Link="Splitter.cs" />
+    <Compile Include="../../src/Sortify/MediaDate.cs" Link="MediaDate.cs" />
   </ItemGroup>
 </Project>

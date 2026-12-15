@@ -44,10 +44,11 @@ jobs:
             if ($i % 3 -eq 0) { $names += "IMG_{0:0000}.MOV" -f $i }
             foreach ($n in $names) {
               $p = Join-Path $demo $n
-              [IO.File]::WriteAllBytes($p, [byte[]]::new($rnd.Next(1000, 300000)))
+              $bytes = [byte[]]::new($rnd.Next(1000, 300000)); $rnd.NextBytes($bytes); [IO.File]::WriteAllBytes($p, $bytes)
               (Get-Item $p).LastWriteTime = $t
             }
           }
+          foreach ($i in 10, 20, 30, 40, 50) { Copy-Item (Join-Path $demo ("IMG_{0:0000}.HEIC" -f $i)) (Join-Path $demo ("IMG_{0:0000} (1).HEIC" -f $i)) }
           $app = Start-Process -FilePath out/Sortify.exe -ArgumentList "`"$demo`"" -PassThru
           Start-Sleep -Seconds 8
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing

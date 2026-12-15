@@ -191,6 +191,8 @@ namespace Sortify
     public class PartsPicker : PaintedControl
     {
         public int Min = 2, Max = 8;
+        /// <summary>Optional text for each option; then Value is the option's index.</summary>
+        public string[] Labels;
         int value = 6;
         int hoverIndex = -1;
         public event EventHandler ValueChanged;
@@ -203,7 +205,7 @@ namespace Sortify
 
         public PartsPicker() { Cursor = Cursors.Hand; TabStop = true; }
 
-        int Count => Max - Min + 1;
+        int Count => Labels?.Length ?? Max - Min + 1;
         float Cell => (float)Width / Count;
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -253,7 +255,7 @@ namespace Sortify
                         g.FillPath(b, path);
                 }
                 var color = selected ? Theme.AccentText : (Enabled ? Theme.Text : Theme.Muted);
-                Draw.Text(g, (Min + i).ToString(), Font, color, Rectangle.Round(cell),
+                Draw.Text(g, Labels != null ? Labels[i] : (Min + i).ToString(), Font, color, Rectangle.Round(cell),
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
             if (Focused && ShowFocusCues)
@@ -357,17 +359,62 @@ namespace Sortify
         }
     }
 
-    /// <summary>The preview: one row per folder, with a bar showing its size.</summary>
+    /// <summary>The preview: one row per folder, with a bar showing its size (or how much is moved).</summary>
     public class PartsView : PaintedControl
     {
         public Font SmallFont, BoldFont;
         public string EmptyMessage = "";
         List<Part> parts = new List<Part>();
+        int moved = -1;        // files moved so far while moving, -1 when not moving
+        float scroll;          // pixels scrolled down
+
+        public PartsView() { SetStyle(ControlStyles.Selectable, true); }
 
         public void SetParts(IEnumerable<Part> p)
         {
             parts = new List<Part>(p);
+            moved = -1;
+            scroll = 0;
             Invalidate();
+        }
+
+        /// <summary>While moving: how many files are done, in plan order.</summary>
+        public int Moved
+        {
+            get => moved;
+            set { moved = value; ScrollToActive(); Invalidate(); }
+        }
+
+        float Pad => 18 * S;
+        float RowH => 48 * S;
+        float ContentH => parts.Count * RowH + 2 * Pad;
+        float MaxScroll => Math.Max(0, ContentH - Height);
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            scroll = Math.Max(0, Math.Min(MaxScroll, scroll - e.Delta / 120f * RowH));
+            Invalidate();
+            base.OnMouseWheel(e);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { Focus(); base.OnMouseEnter(e); }
+        protected override void OnResize(EventArgs e) { scroll = Math.Min(scroll, MaxScroll); base.OnResize(e); }
+
+        void ScrollToActive()
+        {
+            if (moved < 0) return;
+            int before = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (moved < before + parts[i].FileCount || i == parts.Count - 1)
+                {
+                    float top = Pad + i * RowH;
+                    if (top < scroll || top + RowH > scroll + Height)
+                        scroll = Math.Max(0, Math.Min(MaxScroll, top - Height / 2f + RowH / 2));
+                    return;
+                }
+                before += parts[i].FileCount;
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -376,64 +423,120 @@ namespace Sortify
             Draw.Smooth(g);
             g.Clear(Parent?.BackColor ?? Theme.Background);
             var card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (var path = Draw.Round(card, 12 * S))
+            using (var cardPath = Draw.Round(card, 12 * S))
+            {
+                using (var b = new SolidBrush(Theme.Card))
+                    g.FillPath(b, cardPath);
+
+                if (parts.Count == 0)
+                {
+                    Draw.Text(g, EmptyMessage, Font, Theme.Muted, ClientRectangle,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+                }
+                else
+                {
+                    var oldClip = g.Clip;
+                    g.SetClip(cardPath);
+                    PaintRows(g);
+                    g.Clip = oldClip;
+                }
+                using (var p = new Pen(Theme.Border))
+                    g.DrawPath(p, cardPath);
+            }
+        }
+
+        void PaintRows(Graphics g)
+        {
+            long max = 1;
+            foreach (var p in parts) max = Math.Max(max, p.Size);
+
+            float pad = Pad, rowH = RowH;
+            float y0 = pad - scroll;
+            if (ContentH < Height) y0 = (Height - parts.Count * rowH) / 2;
+            int badge = (int)(26 * S);
+            int movedBefore = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var p = parts[i];
+                float top = y0 + i * rowH;
+                int partMoved = moved < 0 ? -1 : Math.Max(0, Math.Min(p.FileCount, moved - movedBefore));
+                movedBefore += p.FileCount;
+                if (top + rowH < 0 || top > Height) continue;
+
+                bool done = partMoved >= 0 && partMoved == p.FileCount;
+                var br = new RectangleF(pad, top + (rowH - badge) / 2, badge, badge);
+                using (var b = new SolidBrush(done ? Theme.Accent : Theme.Track))
+                    g.FillEllipse(b, br);
+                Draw.Text(g, done ? "✓" : p.Number.ToString(), SmallFont, done ? Theme.AccentText : Theme.Accent, Rectangle.Round(br),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+                int tx = (int)(pad + badge + 14 * S);
+                int sizeW = (int)(150 * S);
+                int textW = Width - tx - sizeW - (int)pad;
+                int lineTop = (int)(top + rowH / 2 - 20 * S);
+                Draw.Text(g, p.Title ?? p.FolderName, Font, Theme.Text, new Rectangle(tx, lineTop, textW, (int)(20 * S)),
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+
+                float barY = top + rowH / 2 + 5 * S, barH = 6 * S;
+                var track = new RectangleF(tx, barY, textW, barH);
+                using (var path = Draw.Round(track, barH / 2))
+                using (var b = new SolidBrush(Theme.Track))
+                    g.FillPath(b, path);
+                float frac = partMoved >= 0 ? (p.FileCount == 0 ? 1 : (float)partMoved / p.FileCount) : (float)p.Size / max;
+                if (frac > 0)
+                {
+                    var fill = new RectangleF(tx, barY, Math.Max(barH, textW * frac), barH);
+                    using (var path = Draw.Round(fill, barH / 2))
+                    using (var b = new SolidBrush(Theme.Accent))
+                        g.FillPath(b, path);
+                }
+
+                var sr = new Rectangle(Width - sizeW - (int)pad, (int)top, sizeW, (int)rowH);
+                Draw.Text(g, Splitter.FormatSize(p.Size), BoldFont, Theme.Text,
+                    new Rectangle(sr.X, lineTop, sr.Width, (int)(20 * S)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                string sub = partMoved >= 0 ? string.Format("{0:N0} of {1:N0} moved", partMoved, p.FileCount) : p.FileCount.ToString("N0") + " files";
+                Draw.Text(g, sub, SmallFont, Theme.Muted,
+                    new Rectangle(sr.X, (int)(barY - 6 * S), sr.Width, (int)(20 * S)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            }
+
+            if (MaxScroll > 0)
+            {
+                float trackH = Height - 2 * 10 * S;
+                float thumbH = Math.Max(30 * S, trackH * Height / ContentH);
+                float thumbY = 10 * S + (trackH - thumbH) * scroll / MaxScroll;
+                var thumb = new RectangleF(Width - 8 * S, thumbY, 4 * S, thumbH);
+                using (var path = Draw.Round(thumb, 2 * S))
+                using (var b = new SolidBrush(Theme.Border))
+                    g.FillPath(b, path);
+            }
+        }
+    }
+
+    /// <summary>One line of text with an optional segmented choice on the right (used for duplicates).</summary>
+    public class NoticeBar : PaintedControl
+    {
+        public Font BoldFont;
+        public string Headline = "", Detail = "";
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Draw.Smooth(g);
+            g.Clear(Parent?.BackColor ?? Theme.Background);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var path = Draw.Round(r, 10 * S))
             using (var b = new SolidBrush(Theme.Card))
             using (var p = new Pen(Theme.Border))
             {
                 g.FillPath(b, path);
                 g.DrawPath(p, path);
             }
-
-            if (parts.Count == 0)
-            {
-                Draw.Text(g, EmptyMessage, Font, Theme.Muted, ClientRectangle,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
-                return;
-            }
-
-            long max = 1;
-            foreach (var p in parts) max = Math.Max(max, p.Size);
-
-            float pad = 18 * S;
-            float rowH = Math.Min(58 * S, (Height - 2 * pad) / parts.Count);
-            float y = pad + Math.Max(0, (Height - 2 * pad - rowH * parts.Count) / 2);
-            int badge = (int)(26 * S);
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var p = parts[i];
-                float top = y + i * rowH;
-                // Number badge
-                var br = new RectangleF(pad, top + (rowH - badge) / 2, badge, badge);
-                using (var b = new SolidBrush(Theme.Track))
-                    g.FillEllipse(b, br);
-                Draw.Text(g, p.Number.ToString(), SmallFont, Theme.Accent, Rectangle.Round(br),
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-
-                int tx = (int)(pad + badge + 14 * S);
-                int sizeW = (int)(150 * S);
-                int textW = Width - tx - sizeW - (int)pad;
-                string dates = string.Format("{0:d MMM yyyy}  –  {1:d MMM yyyy}", p.First, p.Last);
-                int lineTop = (int)(top + rowH / 2 - 20 * S);
-                Draw.Text(g, dates, Font, Theme.Text, new Rectangle(tx, lineTop, textW, (int)(20 * S)),
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-
-                // Size bar
-                float barY = top + rowH / 2 + 5 * S, barH = 6 * S;
-                var track = new RectangleF(tx, barY, textW, barH);
-                using (var path = Draw.Round(track, barH / 2))
-                using (var b = new SolidBrush(Theme.Track))
-                    g.FillPath(b, path);
-                var fill = new RectangleF(tx, barY, Math.Max(barH, textW * (float)p.Size / max), barH);
-                using (var path = Draw.Round(fill, barH / 2))
-                using (var b = new SolidBrush(Theme.Accent))
-                    g.FillPath(b, path);
-
-                var sr = new Rectangle(Width - sizeW - (int)pad, (int)top, sizeW, (int)rowH);
-                Draw.Text(g, Splitter.FormatSize(p.Size), BoldFont, Theme.Text,
-                    new Rectangle(sr.X, lineTop, sr.Width, (int)(20 * S)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-                Draw.Text(g, p.FileCount.ToString("N0") + " files", SmallFont, Theme.Muted,
-                    new Rectangle(sr.X, (int)(barY - 6 * S), sr.Width, (int)(20 * S)), TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-            }
+            int x = (int)(16 * S);
+            var hs = TextRenderer.MeasureText(g, Headline, BoldFont, Size.Empty, TextFormatFlags.NoPadding);
+            Draw.Text(g, Headline, BoldFont, Theme.Text, new Rectangle(x, 0, hs.Width + 2, Height), TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            int right = Controls.Count > 0 ? Controls[0].Left - (int)(8 * S) : Width - x;
+            Draw.Text(g, Detail, Font, Theme.Muted, new Rectangle(x + hs.Width + (int)(8 * S), 0, Math.Max(0, right - x - hs.Width - (int)(8 * S)), Height),
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         }
     }
 

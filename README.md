@@ -60,5 +60,4 @@ The same commands work in Command Prompt (CMD); use `cd /d` to go to the folder 
 
 - App code: `src/Sortify` (C# WinForms, .NET Framework 4.8, so the .exe is a single small file).
 - Tests for the splitting logic run on any OS: `dotnet run --project tests/Sortify.Tests`
-- GitHub Actions builds `Sortify.exe` on every push. Pushing a tag like `v1.0.0`
-  publishes it on the Releases page.
+- GitHub Actions builds `Sortify.exe` on every push to `main` and publishes it on the Releases page.

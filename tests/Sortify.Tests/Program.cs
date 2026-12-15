@@ -18,7 +18,7 @@ for (int i = 1; i <= 300; i++)
     Make(n + ".HEIC", rnd.Next(1000, 90000), t);
     if (i % 3 == 0) Make(n + ".MOV", rnd.Next(1000, 150000), t.AddMinutes(1));
 }
-File.WriteAllText(Path.Combine(root, "odd, \"name\".jpg"), "x");
+File.WriteAllText(Path.Combine(root, "odd, name's (1).jpg"), "x");
 string[] before = Directory.GetFiles(root).Select(Path.GetFileName).OrderBy(x => x).ToArray();
 
 var plan = Splitter.MakePlan(root, 6);

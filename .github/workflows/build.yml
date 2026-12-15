@@ -3,7 +3,6 @@ name: Build Sortify.exe
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -33,7 +32,11 @@ jobs:
           path: out/Sortify.exe
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Sortify 1.0.${{ github.run_number }}
+          body: Download Sortify.exe below and double-click it. See the README for how to use it.
           files: out/Sortify.exe
+          make_latest: true

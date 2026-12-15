@@ -31,6 +31,49 @@ jobs:
           name: Sortify
           path: out/Sortify.exe
 
+      - name: Screenshot the app on Windows
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $demo = Join-Path $env:RUNNER_TEMP 'Family Photos'
+          New-Item -ItemType Directory -Path $demo | Out-Null
+          $rnd = [Random]::new(7)
+          for ($i = 1; $i -le 400; $i++) {
+            $t = [datetime]'2024-01-01' + [timespan]::FromDays($i * 2)
+            $names = @("IMG_{0:0000}.HEIC" -f $i)
+            if ($i % 3 -eq 0) { $names += "IMG_{0:0000}.MOV" -f $i }
+            foreach ($n in $names) {
+              $p = Join-Path $demo $n
+              [IO.File]::WriteAllBytes($p, [byte[]]::new($rnd.Next(1000, 300000)))
+              (Get-Item $p).LastWriteTime = $t
+            }
+          }
+          $app = Start-Process -FilePath out/Sortify.exe -ArgumentList "`"$demo`"" -PassThru
+          Start-Sleep -Seconds 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class Win { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            public struct RECT { public int L, T, R, B; } }
+          '@
+          $app.Refresh()
+          [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 1
+          $r = New-Object Win+RECT
+          [Win]::GetWindowRect($app.MainWindowHandle, [ref]$r) | Out-Null
+          $bmp = [Drawing.Bitmap]::new($r.R - $r.L, $r.B - $r.T)
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+          $bmp.Save("out/screenshot.png")
+          Stop-Process -Id $app.Id
+
+      - name: Upload screenshot
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: out/screenshot.png
+
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -38,5 +81,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Sortify 1.0.${{ github.run_number }}
           body: Download Sortify.exe below and double-click it. See the README for how to use it.
-          files: out/Sortify.exe
+          files: |
+            out/Sortify.exe
+            out/screenshot.png
           make_latest: true

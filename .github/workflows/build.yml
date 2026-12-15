@@ -56,6 +56,7 @@ jobs:
           using System; using System.Runtime.InteropServices;
           public static class Win { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
             public struct RECT { public int L, T, R, B; } }
           '@
           $app.Refresh()
@@ -64,7 +65,11 @@ jobs:
           $r = New-Object Win+RECT
           [Win]::GetWindowRect($app.MainWindowHandle, [ref]$r) | Out-Null
           $bmp = [Drawing.Bitmap]::new($r.R - $r.L, $r.B - $r.T)
-          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+          # PrintWindow captures the whole window, even parts hidden behind the taskbar.
+          $gfx = [Drawing.Graphics]::FromImage($bmp)
+          $hdc = $gfx.GetHdc()
+          [Win]::PrintWindow($app.MainWindowHandle, $hdc, 2) | Out-Null
+          $gfx.ReleaseHdc($hdc)
           $bmp.Save("out/screenshot.png")
           Stop-Process -Id $app.Id
 

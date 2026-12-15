@@ -35,8 +35,12 @@ namespace Sortify
             BackColor = theme.Background;
             ForeColor = theme.Text;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size((int)(760 * s), (int)(640 * s));
-            MinimumSize = new Size((int)(600 * s), (int)(520 * s));
+            // Fit small or highly-scaled screens: never taller or wider than the free screen area.
+            var area = Screen.PrimaryScreen.WorkingArea;
+            int chromeH = SystemInformation.CaptionHeight + 2 * SystemInformation.FrameBorderSize.Height + (int)(8 * s);
+            ClientSize = new Size(Math.Min((int)(760 * s), area.Width - (int)(40 * s)),
+                                  Math.Min((int)(620 * s), area.Height - chromeH - (int)(20 * s)));
+            MinimumSize = new Size(Math.Min((int)(560 * s), area.Width), Math.Min((int)(480 * s), area.Height));
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             string family = FontFamily.Families.Any(f => f.Name == "Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
